@@ -1,0 +1,19 @@
+async function fetchForecast() {
+  // 1. Always call the points endpoint first
+  const pointRes = await fetch("https://api.weather.gov/points/37.8833,-76.1833", {
+    headers: { 'User-Agent': '(my-boating-app, my-email@example.com)' }
+  });
+  
+  if (!pointRes.ok) throw new Error("Could not find grid location");
+  const pointData = await pointRes.json();
+
+  // 2. Extract the current, valid forecast URL from the response
+  const forecastUrl = pointData.properties.forecastHourly;
+  
+  // 3. Now fetch the actual forecast
+  const fRes = await fetch(forecastUrl, {
+    headers: { 'User-Agent': '(my-boating-app, my-email@example.com)' }
+  });
+  
+  return await fRes.json();
+}
