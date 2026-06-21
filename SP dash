@@ -1,0 +1,267 @@
+import { useState, useEffect } from "react";
+
+const BOATING_CONDITIONS = [
+  { rank: 1, wind: "SW 5–10 kts", tide: "Any", sea: "Calm / light chop", notes: "Classic Bay bluebird day; wind with tide" },
+  { rank: 2, wind: "W 5–12 kts", tide: "Any", sea: "Calm / light chop", notes: "Stable post-frontal air; flat water" },
+  { rank: 3, wind: "S 5–12 kts", tide: "Incoming", sea: "Light chop", notes: "Wind and tide aligned; manageable" },
+  { rank: 4, wind: "Variable <8 kts", tide: "Slack", sea: "Glassy", notes: "No wind, no chop; easy running" },
+  { rank: 5, wind: "SW 12–18 kts", tide: "Outgoing", sea: "Moderate chop", notes: "Still workable; short quartering seas" },
+  { rank: 6, wind: "NW 10–15 kts", tide: "Any", sea: "Moderate chop", notes: "Post-front conditions; bumpy but safe" },
+  { rank: 7, wind: "S 15–20 kts", tide: "Outgoing", sea: "Wind-against-tide chop", notes: "Seas build quickly; use caution" },
+  { rank: 8, wind: "SE 15–20 kts", tide: "Any", sea: "Rough", notes: "Long fetch from open Bay; steep seas" },
+  { rank: 9, wind: "NE 15–20 kts", tide: "Outgoing", sea: "Wind-against-tide; dangerous", notes: "Worst directional combo at Smith Point" },
+  { rank: 10, wind: "NE 20+ kts", tide: "Any", sea: "Dangerous / stay home", notes: "Open Bay fetch + wind-against-tide = dangerous short steep chop" },
+];
+
+const FISHING_CONDITIONS = [
+  { rank: 1, wind: "SW 5–10 kts", tide: "Outgoing (last 2 hrs)", sky: "Overcast", why: "Perfect — bait flushed off Point, fish active, calm water" },
+  { rank: 2, wind: "Light variable", tide: "Outgoing", sky: "Overcast / dawn", why: "Tide does the work; low light = aggressive feeders" },
+  { rank: 3, wind: "SW 8–12 kts", tide: "Incoming (first 2 hrs)", sky: "Partly cloudy", why: "Fish push up; live-lining and topwater prime" },
+  { rank: 4, wind: "S 5–12 kts", tide: "Tide change", sky: "Overcast", why: "Transition period triggers feeding; manageable seas" },
+  { rank: 5, wind: "Calm", tide: "New/Full moon outgoing", sky: "Any", why: "Strong lunar tide concentrates bait off Point" },
+  { rank: 6, wind: "NW 8–12 kts", tide: "Incoming", sky: "Sunny", why: "Post-front day 2–3; water clear but fish recovered" },
+  { rank: 7, wind: "SW 5–10 kts", tide: "Slack", sky: "Sunny", why: "Good conditions, fish less active during slack" },
+  { rank: 8, wind: "S 15–20 kts", tide: "Outgoing", sky: "Any", why: "Dirty water pushed in; turbidity hurts bite" },
+  { rank: 9, wind: "NW 15+ kts", tide: "Any", sky: "Bright / sunny", why: "Clear water + bright skies = fish lock up deep" },
+  { rank: 10, wind: "Calm", tide: "Slack", sky: "Midday sun", why: "No current, no cloud cover, high sun angle = dead bite" },
+  { rank: 11, wind: "Post-storm NE", tide: "Outgoing", sky: "Any", why: "Potomac runoff clouds water; visibility kills bite" },
+  { rank: 12, wind: "NE 15+ kts", tide: "Outgoing", sky: "Any", why: "Worst of both worlds — dangerous seas AND poor fishing" },
+];
+
+// Color scale: green → yellow → orange → red
+function getRankColor(rank, total) {
+  const pct = (rank - 1) / (total - 1); // 0 = best, 1 = worst
+  if (pct <= 0.25) return { bg: "#d4edda", border: "#28a745", text: "#155724", badge: "#28a745" };
+  if (pct <= 0.50) return { bg: "#fff3cd", border: "#ffc107", text: "#856404", badge: "#ffc107" };
+  if (pct <= 0.75) return { bg: "#ffe0b2", border: "#fd7e14", text: "#7d3c00", badge: "#fd7e14" };
+  return { bg: "#f8d7da", border: "#dc3545", text: "#721c24", badge: "#dc3545" };
+}
+
+function getRankLabel(rank, total) {
+  const pct = (rank - 1) / (total - 1);
+  if (pct <= 0.25) return "GOOD";
+  if (pct <= 0.50) return "FAIR";
+  if (pct <= 0.75) return "POOR";
+  return "AVOID";
+}
+
+function AlertBanner({ forecast, loading, error }) {
+  if (loading) return (
+    <div style={{ background: "#1a2a3a", border: "1px solid #2d4a6a", borderRadius: 10, padding: "20px 24px", marginBottom: 28, color: "#7fb3d3", fontSize: 14, display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ fontSize: 20 }}>⏳</span> Fetching tomorrow's forecast for Smith Point…
+    </div>
+  );
+  if (error || !forecast) return (
+    <div style={{ background: "#1a2a1a", border: "1px solid #2d5a2d", borderRadius: 10, padding: "20px 24px", marginBottom: 28, color: "#7fb37f", fontSize: 14 }}>
+      <strong>⚠️ Forecast unavailable.</strong> Check <a href="https://forecast.weather.gov/MapClick.php?CityName=Smith+Point&state=VA&site=AKQ&textField1=37.8833&textField2=-76.1833" target="_blank" rel="noreferrer" style={{ color: "#4fc3f7" }}>NWS Marine Forecast</a> manually.
+    </div>
+  );
+
+  const { boatScore, fishScore, windDir, windSpeed, description, waveHeight, date } = forecast;
+  const boatColor = boatScore <= 3 ? "#28a745" : boatScore <= 6 ? "#ffc107" : boatScore <= 8 ? "#fd7e14" : "#dc3545";
+  const fishColor = fishScore <= 3 ? "#28a745" : fishScore <= 6 ? "#ffc107" : fishScore <= 8 ? "#fd7e14" : "#dc3545";
+  const overallGo = boatScore <= 6 && fishScore <= 7;
+
+  return (
+    <div style={{ background: "#0d1f2d", border: `2px solid ${overallGo ? "#28a745" : "#dc3545"}`, borderRadius: 12, padding: "20px 24px", marginBottom: 28 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <div style={{ fontSize: 11, color: "#7fb3d3", letterSpacing: 2, textTransform: "uppercase", marginBottom: 4 }}>Tomorrow's Alert — {date}</div>
+          <div style={{ fontSize: 22, fontWeight: 700, color: overallGo ? "#4cde82" : "#ff6b6b" }}>
+            {overallGo ? "✅ GO — Conditions Favorable" : "⛔ NO-GO — Stay Ashore"}
+          </div>
+          <div style={{ color: "#b0c8dd", fontSize: 13, marginTop: 6 }}>{description} · Wind {windDir} {windSpeed} kts{waveHeight ? ` · Waves ${waveHeight}` : ""}</div>
+        </div>
+        <div style={{ display: "flex", gap: 16 }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 10, color: "#7fb3d3", letterSpacing: 1, textTransform: "uppercase" }}>Boating</div>
+            <div style={{ fontSize: 28, fontWeight: 800, color: boatColor }}>#{boatScore}</div>
+            <div style={{ fontSize: 10, color: boatColor }}>of 10</div>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 10, color: "#7fb3d3", letterSpacing: 1, textTransform: "uppercase" }}>Fishing</div>
+            <div style={{ fontSize: 28, fontWeight: 800, color: fishColor }}>#{fishScore}</div>
+            <div style={{ fontSize: 10, color: fishColor }}>of 12</div>
+          </div>
+        </div>
+      </div>
+      {forecast.tip && (
+        <div style={{ marginTop: 14, padding: "10px 14px", background: "#122030", borderRadius: 8, color: "#90caf9", fontSize: 13, borderLeft: "3px solid #1e88e5" }}>
+          💡 {forecast.tip}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function SmithPointDashboard() {
+  const [forecast, setForecast] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [activeTab, setActiveTab] = useState("boating");
+
+  useEffect(() => {
+    async function fetchForecast() {
+      try {
+        // Smith Point, VA coordinates
+        const pointRes = await fetch("https://api.weather.gov/points/37.8833,-76.1833");
+        const pointData = await pointRes.json();
+        const forecastUrl = pointData.properties.forecastHourly;
+        const fRes = await fetch(forecastUrl);
+        const fData = await fRes.json();
+        const periods = fData.properties.periods;
+
+        // Get tomorrow's daytime hours (6am-6pm)
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+
+        const tomorrowPeriods = periods.filter(p => p.startTime.startsWith(tomorrowStr));
+        const morningPeriods = tomorrowPeriods.filter(p => {
+          const hr = new Date(p.startTime).getHours();
+          return hr >= 6 && hr <= 14;
+        });
+
+        if (!morningPeriods.length) throw new Error("No data");
+
+        // Average wind speed for morning
+        const avgSpeed = Math.round(morningPeriods.reduce((a, p) => a + p.windSpeed.replace(/[^0-9]/g, "") * 1, 0) / morningPeriods.length);
+        const windDir = morningPeriods[Math.floor(morningPeriods.length / 2)].windDirection;
+        const description = morningPeriods[Math.floor(morningPeriods.length / 2)].shortForecast;
+
+        // Score boating (1=best, 10=worst)
+        let boatScore = 4;
+        const badDirs = ["NE", "E", "ENE", "NNE"];
+        const goodDirs = ["SW", "WSW", "SSW", "W"];
+        if (badDirs.includes(windDir)) {
+          boatScore = avgSpeed > 20 ? 10 : avgSpeed > 15 ? 9 : avgSpeed > 10 ? 7 : 5;
+        } else if (goodDirs.includes(windDir)) {
+          boatScore = avgSpeed > 18 ? 5 : avgSpeed > 12 ? 3 : avgSpeed > 8 ? 2 : 1;
+        } else {
+          boatScore = avgSpeed > 20 ? 8 : avgSpeed > 15 ? 6 : avgSpeed > 10 ? 5 : 3;
+        }
+
+        // Score fishing (1=best, 12=worst)
+        let fishScore = 6;
+        const overcast = /cloud|overcast|fog/i.test(description);
+        if (goodDirs.includes(windDir) && avgSpeed <= 12 && overcast) fishScore = 1;
+        else if (goodDirs.includes(windDir) && avgSpeed <= 12) fishScore = 2;
+        else if (goodDirs.includes(windDir) && avgSpeed <= 18) fishScore = 4;
+        else if (badDirs.includes(windDir) && avgSpeed > 15) fishScore = 11;
+        else if (badDirs.includes(windDir) && avgSpeed > 20) fishScore = 12;
+        else fishScore = 6;
+
+        // Tip
+        let tip = "";
+        if (boatScore <= 3 && fishScore <= 3) tip = "Prime window — outgoing tide morning bite is the move. Run to the rip off the Point.";
+        else if (boatScore <= 5 && fishScore <= 5) tip = "Solid day. Work the tide rip and structure edges. Early morning advantage.";
+        else if (boatScore >= 8) tip = "Too rough for comfortable running off Smith Point. Monitor conditions or fish protected water.";
+        else if (fishScore >= 9) tip = "Water clarity and fish activity will be poor. Consider waiting for conditions to improve.";
+        else tip = "Mixed bag — go early, fish the transitions, keep an eye on the wind trend.";
+
+        const dateLabel = tomorrow.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+
+        setForecast({ boatScore, fishScore, windDir, windSpeed: avgSpeed, description, date: dateLabel, tip });
+      } catch (e) {
+        setError(true);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchForecast();
+  }, []);
+
+  return (
+    <div style={{ fontFamily: "'Inter', system-ui, sans-serif", background: "#0a1520", minHeight: "100vh", padding: "24px 16px", color: "#e0eaf4" }}>
+      <div style={{ maxWidth: 780, margin: "0 auto" }}>
+
+        {/* Header */}
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ fontSize: 11, color: "#4fc3f7", letterSpacing: 3, textTransform: "uppercase", marginBottom: 6 }}>Smith Point · Chesapeake Bay</div>
+          <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, color: "#e8f4fd", letterSpacing: -0.5 }}>⚓ Conditions Dashboard</h1>
+          <p style={{ color: "#7fb3d3", fontSize: 13, margin: "6px 0 0" }}>Boating &amp; fishing outlook — ranked best to worst</p>
+        </div>
+
+        {/* Alert Banner */}
+        <AlertBanner forecast={forecast} loading={loading} error={error} />
+
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+          {["boating", "fishing"].map(tab => (
+            <button key={tab} onClick={() => setActiveTab(tab)} style={{
+              padding: "8px 20px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, letterSpacing: 0.5,
+              background: activeTab === tab ? "#1e88e5" : "#1a2e40",
+              color: activeTab === tab ? "#fff" : "#7fb3d3",
+              textTransform: "capitalize"
+            }}>
+              {tab === "boating" ? "🚤 Boating" : "🎣 Fishing"}
+            </button>
+          ))}
+        </div>
+
+        {/* Legend */}
+        <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+          {[["#28a745", "GOOD"], ["#ffc107", "FAIR"], ["#fd7e14", "POOR"], ["#dc3545", "AVOID"]].map(([color, label]) => (
+            <div key={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#b0c8dd" }}>
+              <div style={{ width: 10, height: 10, borderRadius: 2, background: color }} />
+              {label}
+            </div>
+          ))}
+        </div>
+
+        {/* Table */}
+        {activeTab === "boating" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {BOATING_CONDITIONS.map(row => {
+              const colors = getRankColor(row.rank, BOATING_CONDITIONS.length);
+              const label = getRankLabel(row.rank, BOATING_CONDITIONS.length);
+              return (
+                <div key={row.rank} style={{ background: "#0f1e2d", border: `1px solid ${colors.border}40`, borderLeft: `4px solid ${colors.border}`, borderRadius: 8, padding: "12px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 52, textAlign: "center" }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: colors.badge }}>#{row.rank}</div>
+                    <div style={{ fontSize: 9, fontWeight: 700, color: colors.badge, letterSpacing: 1 }}>{label}</div>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                      <span style={{ background: `${colors.badge}22`, color: colors.badge, fontSize: 11, padding: "2px 8px", borderRadius: 4, fontWeight: 600 }}>💨 {row.wind}</span>
+                      <span style={{ background: "#1a3040", color: "#7fb3d3", fontSize: 11, padding: "2px 8px", borderRadius: 4 }}>🌊 {row.tide}</span>
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#c8ddf0", marginBottom: 2 }}>{row.sea}</div>
+                    <div style={{ fontSize: 12, color: "#7a9ab5" }}>{row.notes}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {FISHING_CONDITIONS.map(row => {
+              const colors = getRankColor(row.rank, FISHING_CONDITIONS.length);
+              const label = getRankLabel(row.rank, FISHING_CONDITIONS.length);
+              return (
+                <div key={row.rank} style={{ background: "#0f1e2d", border: `1px solid ${colors.border}40`, borderLeft: `4px solid ${colors.border}`, borderRadius: 8, padding: "12px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 52, textAlign: "center" }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: colors.badge }}>#{row.rank}</div>
+                    <div style={{ fontSize: 9, fontWeight: 700, color: colors.badge, letterSpacing: 1 }}>{label}</div>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                      <span style={{ background: `${colors.badge}22`, color: colors.badge, fontSize: 11, padding: "2px 8px", borderRadius: 4, fontWeight: 600 }}>💨 {row.wind}</span>
+                      <span style={{ background: "#1a3040", color: "#7fb3d3", fontSize: 11, padding: "2px 8px", borderRadius: 4 }}>🌊 {row.tide}</span>
+                      <span style={{ background: "#1a3040", color: "#7fb3d3", fontSize: 11, padding: "2px 8px", borderRadius: 4 }}>☁️ {row.sky}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "#7a9ab5" }}>{row.why}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div style={{ marginTop: 20, fontSize: 11, color: "#3d6080", textAlign: "center" }}>
+          Forecast via NOAA NWS · Tides via NOAA Station 8635762 (Millenbeck) · Updated on load
+        </div>
+      </div>
+    </div>
+  );
+}
